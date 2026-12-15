@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
 import {
   CheckCircle2,
   Check,
@@ -37,7 +38,41 @@ const TABS = [
   { key: "activity", label: "Activity Provider", icon: Sparkles },
   { key: "stall", label: "Nearby Stall", icon: MapPin },
   { key: "job", label: "Post a Job", icon: Briefcase },
+  { key: "freelancer", label: "Student Entrepreneur", icon: GraduationCap },
 ];
+
+// Student Entrepreneur (freelance work): POST to add a work (the list lives on the Student Entrepreneur page)
+const API_BASE = "https://booking.mpdatahub.com/api";
+const FREELANCER_WORKS_URL = `${API_BASE}/freelancer-works`;
+
+// Exactly the values the API accepts for the work `category`
+const WORK_CATEGORIES = [
+  "Design & Posters",
+  "Website & App",
+  "Video & Photo",
+  "Writing",
+  "Marketing",
+  "Other",
+];
+
+const todayISO = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
+
+// Laravel-style answer -> readable error (first field error, else the message)
+const readApiError = (data, status) => {
+  const first = data?.errors ? Object.values(data.errors)?.[0]?.[0] : null;
+  return first || data?.message || `Request failed (${status})`;
+};
+
+const postFreelancerWork = async (formData) => {
+  const res = await fetch(FREELANCER_WORKS_URL, {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    body: formData,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || (data && data.status === false)) throw new Error(readApiError(data, res.status));
+  return data;
+};
 
 const ACTIVITY_TYPES = ["Learning & Training", "Sports & Fitness"];
 
@@ -120,10 +155,11 @@ const tabKeysForTypes = (types) => {
 };
 
 // No (known) type -> show every tab, so the page never ends up empty
+// The Student Entrepreneur tab is always available, next to the tabs of the user's types
 const tabsForTypes = (types) => {
   const keys = tabKeysForTypes(types);
-  const tabs = TABS.filter((t) => keys.has(t.key));
-  return tabs.length ? tabs : TABS;
+  const tabs = TABS.filter((t) => t.key !== "freelancer" && keys.has(t.key));
+  return tabs.length ? [...tabs, TABS.find((t) => t.key === "freelancer")] : TABS;
 };
 
 const HERO_COPY = {
@@ -142,6 +178,10 @@ const HERO_COPY = {
   job: {
     title: "Add Job Listing",
     sub: "Create a job posting on behalf of a business.",
+  },
+  freelancer: {
+    title: "Add Student Entrepreneur Work",
+    sub: "Post a freelance work for student entrepreneurs. Posted works and their flow are on the Student Entrepreneur page.",
   },
 };
 
@@ -200,6 +240,14 @@ const initialState = {
   benefits: "",
   responsibilities: "",
   requirements: "",
+
+  // Student Entrepreneur (freelance work)
+  work_title: "",
+  work_category: "Design & Posters",
+  work_description: "",
+  amount: "",
+  deadline: "",
+  work_image: null,
 };
 
 /* ---------------- Small building blocks ---------------- */
@@ -376,10 +424,25 @@ export default function AddVendor({ onMenu }) {
     // Logged-in user's id (from localStorage) goes with ALL four forms
     // (service / activity / stall / job), plus the type of the form being submitted.
     fd.append("user_id", getUserId(admin));
-    fd.append("type", TAB_API_TYPE[form.type]);
 
-    // Admin-created listings are always tagged role="admin" (backend accepts vendor|admin).
-    fd.append("role", "admin");
+    // POST /freelancer-works has no `type` / `role` field, so it only gets its own fields below.
+    if (form.type !== "freelancer") {
+      fd.append("type", TAB_API_TYPE[form.type]);
+
+      // Admin-created listings are always tagged role="admin" (backend accepts vendor|admin).
+      fd.append("role", "admin");
+    }
+
+    if (form.type === "freelancer") {
+      fd.append("work_title", form.work_title);
+      fd.append("category", form.work_category);
+      if (form.company_name) fd.append("company_name", form.company_name);
+      fd.append("description", form.work_description);
+      fd.append("amount", form.amount);
+      fd.append("deadline", form.deadline);
+      fd.append("whatsapp_number", form.whatsapp_number);
+      if (form.work_image) fd.append("profile_image", form.work_image);
+    }
 
     if (form.type === "service") {
       fd.append("full_name", form.full_name);
@@ -481,7 +544,11 @@ export default function AddVendor({ onMenu }) {
 
     setLoading(true);
     try {
-      await api.registerVendor(form.type, buildFormData());
+      if (form.type === "freelancer") {
+        await postFreelancerWork(buildFormData());
+      } else {
+        await api.registerVendor(form.type, buildFormData());
+      }
       setSuccess(true);
     } catch (err) {
       setError(err.message || "Registration failed");
@@ -496,6 +563,7 @@ export default function AddVendor({ onMenu }) {
   );
   const isJob = form.type === "job";
   const isStall = form.type === "stall";
+  const isFreelancer = form.type === "freelancer";
 
   return (
     <div className="av-page">
@@ -534,19 +602,184 @@ export default function AddVendor({ onMenu }) {
           <div className="av-success-icon">
             <CheckCircle2 size={34} />
           </div>
-          <h3>{isJob ? "Job posted" : "Listing created"}</h3>
+          <h3>{isJob ? "Job posted" : isFreelancer ? "Work posted" : "Listing created"}</h3>
           <p className="text-muted">
             {isJob
               ? "The job listing has been added successfully."
+              : isFreelancer
+              ? "The work has been added and is now open to student entrepreneurs."
               : "The listing has been added successfully."}
           </p>
-          <button type="button" className="btn btn-primary" onClick={resetAll}>
-            Add another
-          </button>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            {isFreelancer && (
+              <Link to="/student-entrepreneur" className="btn btn-ghost" style={{ textDecoration: "none" }}>
+                View posted works
+              </Link>
+            )}
+            <button type="button" className="btn btn-primary" onClick={resetAll}>
+              Add another
+            </button>
+          </div>
         </div>
       ) : (
         <form className="av-card av-form" onSubmit={handleSubmit}>
           <div className="av-form-body">
+            {isFreelancer ? (
+              <>
+                {/* -------- 01 Work details -------- */}
+                <section className="av-section">
+                  <SectionHeader
+                    index="01"
+                    icon={Briefcase}
+                    title="Work details"
+                    hint="What the student entrepreneur has to do"
+                  />
+                  <div className="av-grid">
+                    <label className="av-span-2">
+                      <span className="av-label-text">
+                        Work Title <span className="req">*</span>
+                      </span>
+                      <Field icon={Briefcase}>
+                        <input
+                          name="work_title"
+                          value={form.work_title}
+                          onChange={handleChange}
+                          required
+                          maxLength={255}
+                          placeholder="e.g. Diwali Poster Design"
+                        />
+                      </Field>
+                    </label>
+
+                    <label>
+                      <span className="av-label-text">
+                        Category <span className="req">*</span>
+                      </span>
+                      <Field icon={Tag}>
+                        <select name="work_category" value={form.work_category} onChange={handleChange} required>
+                          {WORK_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </label>
+
+                    <label>
+                      <span className="av-label-text">Company Name</span>
+                      <Field icon={Building2}>
+                        <input
+                          name="company_name"
+                          value={form.company_name}
+                          onChange={handleChange}
+                          maxLength={255}
+                          placeholder="e.g. ABC Jewellery Shop"
+                        />
+                      </Field>
+                    </label>
+
+                    <label className="av-span-2">
+                      <span className="av-label-text">
+                        Description <span className="req">*</span>
+                      </span>
+                      <textarea
+                        className="av-textarea"
+                        name="work_description"
+                        value={form.work_description}
+                        onChange={handleChange}
+                        required
+                        rows={4}
+                        placeholder="Tell the freelancer exactly what you need: size, language, style, files you will share…"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                {/* -------- 02 Amount, deadline & contact -------- */}
+                <section className="av-section">
+                  <SectionHeader
+                    index="02"
+                    icon={IndianRupee}
+                    title="Amount, deadline & contact"
+                    hint="Payment, due date and how to reach the owner"
+                  />
+                  <div className="av-grid">
+                    <label>
+                      <span className="av-label-text">
+                        Amount (₹) <span className="req">*</span>
+                      </span>
+                      <Field icon={IndianRupee}>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          name="amount"
+                          value={form.amount}
+                          onChange={handleChange}
+                          required
+                          placeholder="e.g. 1000"
+                        />
+                      </Field>
+                    </label>
+
+                    <label>
+                      <span className="av-label-text">
+                        Deadline <span className="req">*</span>
+                      </span>
+                      <Field icon={CalendarDays}>
+                        <input
+                          type="date"
+                          name="deadline"
+                          min={todayISO()}
+                          value={form.deadline}
+                          onChange={handleChange}
+                          required
+                        />
+                      </Field>
+                    </label>
+
+                    <label className="av-span-2">
+                      <span className="av-label-text">
+                        WhatsApp Number <span className="req">*</span>
+                      </span>
+                      <Field icon={MessageCircle}>
+                        <input
+                          name="whatsapp_number"
+                          value={form.whatsapp_number}
+                          onChange={handleChange}
+                          required
+                          maxLength={20}
+                          inputMode="tel"
+                          placeholder="e.g. 9876543210"
+                        />
+                      </Field>
+                    </label>
+                  </div>
+                </section>
+
+                {/* -------- 03 Image -------- */}
+                <section className="av-section av-section-last">
+                  <SectionHeader
+                    index="03"
+                    icon={ImagePlus}
+                    title="Image"
+                    hint="Optional company logo or work image"
+                  />
+                  <div className="av-grid">
+                    <div className="av-span-2">
+                      <FileField
+                        label="Company Logo / Image (optional)"
+                        name="work_image"
+                        file={form.work_image}
+                        onChange={handleFileChange}
+                      />
+                    </div>
+                  </div>
+                </section>
+              </>
+            ) : (
+              <>
             {/* -------- 01 Basic details -------- */}
             <section className="av-section">
               <SectionHeader
@@ -1327,6 +1560,8 @@ export default function AddVendor({ onMenu }) {
                 )}
               </div>
             </section>
+              </>
+            )}
 
             {error && <p className="av-error">{error}</p>}
 
@@ -1335,7 +1570,7 @@ export default function AddVendor({ onMenu }) {
                 Reset
               </button>
               <button type="submit" className="btn btn-primary av-submit" disabled={loading}>
-                {loading ? "Submitting…" : isJob ? "Post Job" : "Create Listing"}
+                {loading ? "Submitting…" : isJob ? "Post Job" : isFreelancer ? "Post Work" : "Create Listing"}
               </button>
             </div>
           </div>

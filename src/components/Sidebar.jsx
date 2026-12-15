@@ -10,6 +10,7 @@ import {
   LogOut,
   FileText,
   Briefcase,
+  GraduationCap,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import "../Style/Sidebar.css";
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { to: "/activities", label: "Activities", icon: Dumbbell },
   { to: "/near-stalls", label: "Near Stalls", icon: Store },
   { to: "/jobs", label: "Job List", icon: Briefcase },
+  { to: "/student-entrepreneur", label: "Student Entrepreneur", icon: GraduationCap },
   { to: "/vendors/add", label: "Register Vendor", icon: FileText },
   { to: "/categories", label: "Categories", icon: Tags },
 ];

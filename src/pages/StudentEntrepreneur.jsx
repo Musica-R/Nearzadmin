@@ -1,0 +1,623 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  GraduationCap,
+  IndianRupee,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  Eye,
+  MessageCircle,
+  Plus,
+  Tag,
+  User,
+  X,
+  Circle,
+  BadgeCheck,
+  Hourglass,
+} from "lucide-react";
+import Topbar from "../components/Topbar";
+import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
+// Same "lk-" classes as Job List / Near Stalls — no new stylesheet needed.
+import "../Style/NearStalls.css";
+import "../Style/Vendors.css";
+
+/* ------------------------------------------------------------------ */
+/* API  (GET works, then GET the assignment of every work)             */
+/* ------------------------------------------------------------------ */
+
+const API_BASE = "https://booking.mpdatahub.com/api";
+const MEDIA_BASE = "https://booking.mpdatahub.com/public/";
+
+const getJson = async (path, params) => {
+  const url = new URL(`${API_BASE}${path}`);
+  Object.entries(params || {}).forEach(([k, v]) => url.searchParams.set(k, v));
+  const token = localStorage.getItem("lk_token");
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || (data && data.status === false)) {
+    const first = data?.errors ? Object.values(data.errors)?.[0]?.[0] : null;
+    throw new Error(first || data?.message || `Request failed (${res.status})`);
+  }
+  return data;
+};
+
+// { data: [...] } | { data: { data: [...] } } | [...]
+const listFrom = (body) => {
+  const d = body?.data ?? body;
+  if (Array.isArray(d)) return d;
+  if (Array.isArray(d?.data)) return d.data;
+  return [];
+};
+
+const mediaUrl = (path) => {
+  if (!path) return "";
+  const p = String(path);
+  if (/^(https?:)?\/\//i.test(p) || p.startsWith("data:")) return p;
+  return MEDIA_BASE + p.replace(/^\/+/, "").replace(/^public\//, "");
+};
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const flag = (v) => v === true || v === 1 || v === "1" || v === "true";
+
+const formatDate = (d) => {
+  if (!d) return "\u2014";
+  try {
+    return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  } catch {
+    return "\u2014";
+  }
+};
+
+const formatINR = (n) => `\u20b9${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+
+// newest assignment row (highest id) of GET /freelancer-assignments
+const latestRow = (body) => {
+  const rows = listFrom(body);
+  if (!rows.length) return null;
+  return rows.reduce((a, b) => (Number(b?.id) >= Number(a?.id) ? b : a));
+};
+
+const toAssignment = (row, peopleById) => {
+  if (!row) return null;
+  const person = row.user || row.freelancer || {};
+  const freelancerId = row.user_id ?? row.freelancer_id ?? person.id ?? null;
+  const known = freelancerId != null ? peopleById.get(String(freelancerId)) : null;
+  return {
+    id: row.id ?? row.assignment_id ?? null,
+    freelancerId: freelancerId != null ? String(freelancerId) : "",
+    name:
+      person.name ||
+      row.freelancer_name ||
+      known?.name ||
+      (freelancerId != null ? `Freelancer #${freelancerId}` : "Freelancer"),
+    phone: person.mobile_number || person.phone || known?.phone || "",
+    assignedAt: row.created_at || null,
+    taken: flag(row.taken),
+    delivered: flag(row.delivered),
+    paid: flag(row.paid),
+    finished: flag(row.finished),
+  };
+};
+
+/**
+ * The flow of one work, in the order it happens:
+ *   Posted -> Assigned -> Taken -> Delivered -> Paid -> Finished
+ * `by` = who does that step.
+ */
+const flowSteps = (work) => {
+  const a = work.assignment;
+  return [
+    { key: "posted", label: "Work posted", by: "Owner", hint: "The work is live for student entrepreneurs", done: true, at: work.created_at },
+    { key: "assigned", label: "Freelancer assigned", by: "Owner", hint: a ? `${a.name} was chosen for this work` : "Owner has not picked a freelancer yet", done: !!a, at: a?.assignedAt },
+    { key: "taken", label: "Work accepted", by: "Freelancer", hint: "Freelancer accepts the assigned work", done: !!a?.taken },
+    { key: "delivered", label: "Work delivered", by: "Freelancer", hint: "Freelancer sends the final work to the owner", done: !!a?.delivered },
+    { key: "paid", label: "Payment done", by: "Owner", hint: "Owner checks the delivery and pays the amount", done: !!a?.paid },
+    { key: "finished", label: "Approved & finished", by: "Owner", hint: "Owner approves the work and closes it", done: !!a?.finished },
+  ];
+};
+
+const STAGES = {
+  closed: { label: "Closed", pill: "neutral" },
+  open: { label: "Open", pill: "" },
+  assigned: { label: "Assigned", pill: "" },
+  in_progress: { label: "In progress", pill: "" },
+  delivered: { label: "Delivered", pill: "" },
+  paid: { label: "Paid", pill: "success" },
+  finished: { label: "Finished", pill: "success" },
+};
+
+const stageOf = (work) => {
+  if (["cancelled", "canceled", "closed", "inactive"].includes(String(work.status || "").toLowerCase())) return "closed";
+  const a = work.assignment;
+  if (!a) return "open";
+  if (a.finished) return "finished";
+  if (a.paid) return "paid";
+  if (a.delivered) return "delivered";
+  if (a.taken) return "in_progress";
+  return "assigned";
+};
+
+const doneCount = (work) => flowSteps(work).filter((s) => s.done).length;
+
+const FILTERS = [
+  ["all", "All"],
+  ["open", "Open"],
+  ["running", "In progress"],
+  ["finished", "Finished"],
+];
+
+const SORTS = [
+  { value: "recent", label: "Newest" },
+  { value: "amount", label: "Amount: High to Low" },
+  { value: "deadline", label: "Deadline: Soonest" },
+];
+
+/* ------------------------------------------------------------------ */
+/* Small pieces                                                        */
+/* ------------------------------------------------------------------ */
+
+function StatCard({ icon, tone, value, label, sub }) {
+  return (
+    <div className={`lk-stat-cards lk-stat-cards--${tone}`}>
+      <div className="lk-stat-cards__icon">{icon}</div>
+      <div className="lk-stat-cards__body">
+        <div className="lk-stat-cards__label">{label}</div>
+        <div className="lk-stat-cards__value">{value}</div>
+        <div className="lk-stat-cards__sub">{sub}</div>
+      </div>
+      <div className="lk-stat-cards__wave" aria-hidden="true" />
+    </div>
+  );
+}
+
+// 6 little bars: one per step of the flow
+function MiniFlow({ work, loading }) {
+  const steps = flowSteps(work);
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <div style={{ minWidth: 130 }} title={loading ? "Loading progress\u2026" : `${done} of ${steps.length} steps done`}>
+      <div style={{ display: "flex", gap: 3 }}>
+        {steps.map((s) => (
+          <span
+            key={s.key}
+            style={{
+              flex: 1,
+              height: 6,
+              borderRadius: 999,
+              background: loading ? "var(--lk-border)" : s.done ? "var(--lk-primary)" : "var(--lk-border)",
+              opacity: loading ? 0.6 : 1,
+            }}
+          />
+        ))}
+      </div>
+      <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: "var(--lk-slate)" }}>
+        {loading ? "Loading\u2026" : `${done}/${steps.length} steps`}
+      </span>
+    </div>
+  );
+}
+
+function SortDropdown({ value, onChange }) {
+  return (
+    <label className="lk-sort">
+      <span className="lk-sort__label">Sort by:</span>
+      <span className="lk-sort__select-wrap">
+        <select className="lk-sort__select" value={value} onChange={(e) => onChange(e.target.value)}>
+          {SORTS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <span className="lk-sort__value">{SORTS.find((o) => o.value === value)?.label}</span>
+      </span>
+    </label>
+  );
+}
+
+// The full flow of one work as a vertical timeline
+function FlowTimeline({ work, loading }) {
+  const steps = flowSteps(work);
+  const currentIndex = steps.findIndex((s) => !s.done);
+
+  return (
+    <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+      {steps.map((s, i) => {
+        const current = !loading && i === currentIndex;
+        const last = i === steps.length - 1;
+        const color = s.done ? "var(--lk-primary)" : current ? "#e6a100" : "var(--lk-slate-light)";
+        return (
+          <li key={s.key} style={{ display: "flex", gap: 14, position: "relative", paddingBottom: last ? 0 : 18 }}>
+            {!last && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: 13,
+                  top: 28,
+                  bottom: 0,
+                  width: 2,
+                  background: s.done && steps[i + 1].done ? "var(--lk-primary)" : "var(--lk-border)",
+                }}
+              />
+            )}
+            <span
+              style={{
+                width: 28,
+                height: 28,
+                flex: "none",
+                display: "grid",
+                placeItems: "center",
+                borderRadius: "50%",
+                color,
+                background: s.done ? "var(--lk-primary-tint)" : "#fff",
+                border: `2px solid ${color}`,
+                zIndex: 1,
+              }}
+            >
+              {s.done ? <CheckCircle2 size={15} /> : current ? <Hourglass size={14} /> : <Circle size={10} />}
+            </span>
+
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 14, color: s.done || current ? "var(--lk-ink)" : "var(--lk-slate)" }}>
+                  {s.label}
+                </strong>
+                <span className="lk-pill neutral" style={{ fontSize: 11 }}>
+                  by {s.by}
+                </span>
+                {current && (
+                  <span className="lk-pill" style={{ fontSize: 11 }}>
+                    Waiting
+                  </span>
+                )}
+              </div>
+              <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--lk-slate)" }}>{s.hint}</p>
+              {s.done && s.at && (
+                <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--lk-slate-light)" }}>{formatDate(s.at)}</p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function WorkDetailModal({ work, loading, onClose }) {
+  if (!work) return null;
+  const stage = STAGES[stageOf(work)];
+  const digits = String(work.whatsapp_number || "").replace(/\D/g, "");
+  const waLink = digits ? `https://wa.me/${digits.length === 10 ? `91${digits}` : digits.replace(/^0+/, "")}` : "";
+  const a = work.assignment;
+
+  return (
+    <div className="lk-modal-overlay" onClick={onClose}>
+      <div className="lk-vdetail" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button className="lk-vdetail__close" onClick={onClose} title="Close">
+          <X size={18} />
+        </button>
+
+        <div className="lk-vdetail__header">
+          {work.profile_image ? (
+            <img src={mediaUrl(work.profile_image)} alt="" className="lk-vdetail__photo" />
+          ) : (
+            <div className="lk-vdetail__photo lk-vdetail__photo--fallback">
+              {(work.company_name || work.work_title || "?").charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div className="lk-vdetail__heading">
+            <h2>{work.work_title}</h2>
+            <p className="lk-vdetail__subname">{work.company_name || "No company name"}</p>
+            <div className="lk-vdetail__badges">
+              <span className="lk-pill">
+                <Tag size={12} /> {work.category}
+              </span>
+              <span className={`lk-pill ${stage.pill}`}>
+                <BadgeCheck size={12} /> {stage.label}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="lk-vdetail__grid">
+          <div className="lk-vdetail__card">
+            <span className="lk-vdetail__card-label">Amount</span>
+            <span className="lk-vdetail__card-value">{formatINR(work.amount)}</span>
+          </div>
+          <div className="lk-vdetail__card">
+            <span className="lk-vdetail__card-label">Deadline</span>
+            <span className="lk-vdetail__card-value">{formatDate(work.deadline)}</span>
+          </div>
+          <div className="lk-vdetail__card">
+            <span className="lk-vdetail__card-label">Posted by</span>
+            <span className="lk-vdetail__card-value">User #{work.user_id}</span>
+            <span className="lk-vdetail__card-sub">{work.role || "vendor"}</span>
+          </div>
+          <div className="lk-vdetail__card">
+            <span className="lk-vdetail__card-label">WhatsApp</span>
+            {waLink ? (
+              <a className="lk-vdetail__card-value link" href={waLink} target="_blank" rel="noreferrer">
+                {work.whatsapp_number}
+              </a>
+            ) : (
+              <span className="lk-vdetail__card-value">{"\u2014"}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="lk-vdetail__section">
+          <span className="lk-vdetail__section-label">Description</span>
+          <p className="lk-vdetail__address" style={{ whiteSpace: "pre-wrap" }}>
+            {work.description || "\u2014"}
+          </p>
+        </div>
+
+        <div className="lk-vdetail__section">
+          <span className="lk-vdetail__section-label">Assigned freelancer</span>
+          {loading ? (
+            <p className="lk-vdetail__address">Loading{"\u2026"}</p>
+          ) : a ? (
+            <div className="lk-cell-entity" style={{ marginTop: 6 }}>
+              <div className="lk-thumb-fallback">{a.name.charAt(0).toUpperCase()}</div>
+              <div>
+                <strong>{a.name}</strong>
+                <span>{a.phone || `User #${a.freelancerId}`}</span>
+              </div>
+            </div>
+          ) : (
+            <p className="lk-vdetail__address">No freelancer assigned yet.</p>
+          )}
+        </div>
+
+        <div className="lk-vdetail__section">
+          <span className="lk-vdetail__section-label">Work flow</span>
+          <div style={{ marginTop: 12 }}>
+            <FlowTimeline work={work} loading={loading} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
+export default function StudentEntrepreneur({ onMenu }) {
+  const [works, setWorks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [flowLoading, setFlowLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("recent");
+  const [viewId, setViewId] = useState(null);
+
+  const load = useCallback(async (isRefresh) => {
+    isRefresh ? setRefreshing(true) : setLoading(true);
+    setError("");
+    try {
+      // 1) GET /freelancer-works
+      const list = listFrom(await getJson("/freelancer-works")).map((w) => ({ ...w, assignment: null }));
+      setWorks(list);
+      setLoading(false);
+
+      // 2) the flow of every work: GET /freelancer-assignments?freelancer_work_id=<id>
+      setFlowLoading(true);
+      const people = new Map();
+      try {
+        listFrom(await getJson("/freelancer")).forEach((p) =>
+          people.set(String(p.id ?? p.user_id), { name: p.name || p.full_name, phone: p.mobile_number || p.phone || "" })
+        );
+      } catch {
+        /* names are optional */
+      }
+      const results = await Promise.allSettled(
+        list.map((w) => getJson("/freelancer-assignments", { freelancer_work_id: w.id }))
+      );
+      setWorks(
+        list.map((w, i) => {
+          const r = results[i];
+          return r.status === "fulfilled" ? { ...w, assignment: toAssignment(latestRow(r.value), people) } : w;
+        })
+      );
+    } catch (e) {
+      setError(e.message || "Couldn't load the works.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setFlowLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load(false);
+  }, [load]);
+
+  const stats = useMemo(() => {
+    const stages = works.map(stageOf);
+    return {
+      total: works.length,
+      open: stages.filter((s) => s === "open").length,
+      running: stages.filter((s) => ["assigned", "in_progress", "delivered", "paid"].includes(s)).length,
+      finished: stages.filter((s) => s === "finished").length,
+      value: works.reduce((sum, w) => sum + (Number(w.amount) || 0), 0),
+    };
+  }, [works]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const arr = works.filter((w) => {
+      const stage = stageOf(w);
+      if (filter === "open" && stage !== "open") return false;
+      if (filter === "running" && !["assigned", "in_progress", "delivered", "paid"].includes(stage)) return false;
+      if (filter === "finished" && stage !== "finished") return false;
+      if (!q) return true;
+      return [w.work_title, w.company_name, w.category, w.description, w.assignment?.name].some((t) =>
+        String(t || "").toLowerCase().includes(q)
+      );
+    });
+    if (sortBy === "amount") arr.sort((a, b) => Number(b.amount) - Number(a.amount));
+    else if (sortBy === "deadline")
+      arr.sort((a, b) => new Date(a.deadline || "9999-12-31") - new Date(b.deadline || "9999-12-31"));
+    else arr.sort((a, b) => Number(b.id) - Number(a.id));
+    return arr;
+  }, [works, query, filter, sortBy]);
+
+  const viewWork = works.find((w) => w.id === viewId) || null;
+
+  return (
+    <>
+      <Topbar
+        title="Student Entrepreneur"
+        subtitle="Freelance works posted for students and their progress"
+        onMenu={onMenu}
+        onRefresh={() => load(true)}
+        refreshing={refreshing}
+      />
+
+      <div className="lk-content">
+        <ErrorBanner message={error} />
+
+        <div className="lk-stats-grid">
+          <StatCard tone="violet" icon={<GraduationCap size={20} />} label="Total Works" value={stats.total} sub="All posted works" />
+          <StatCard tone="indigo" icon={<Clock size={20} />} label="Open Works" value={stats.open} sub="Waiting for a freelancer" />
+          <StatCard tone="rose" icon={<Hourglass size={20} />} label="In Progress" value={stats.running} sub="Assigned to a freelancer" />
+          <StatCard tone="violet" icon={<CheckCircle2 size={20} />} label="Finished" value={stats.finished} sub={`${formatINR(stats.value)} total value`} />
+        </div>
+
+        <div className="lk-panel">
+          <div className="lk-panel__head">
+            <div>
+              <h2>All works</h2>
+              <div className="lk-panel__head-sub">
+                {visible.length} of {works.length} shown
+                {flowLoading ? " \u00b7 loading progress\u2026" : ""}
+              </div>
+            </div>
+            <div className="lk-panel__head-actions">
+              <SearchInput value={query} onChange={setQuery} placeholder={"Search work, company, freelancer\u2026"} />
+              <SortDropdown value={sortBy} onChange={setSortBy} />
+              <Link to="/vendors/add" className="lk-btn primary" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Plus size={15} /> Add work
+              </Link>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "14px 22px 0" }}>
+            {FILTERS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`lk-chip ${filter === key ? "lk-chip--active" : ""}`}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {loading ? (
+            <Loader />
+          ) : visible.length === 0 ? (
+            <EmptyState message={works.length ? "No works match your filter." : "No work has been posted yet."} />
+          ) : (
+            <div className="lk-table-wrap">
+              <table className="lk-table">
+                <thead>
+                  <tr>
+                    <th className="shop-column">Work</th>
+                    <th>Category</th>
+                    <th>Amount</th>
+                    <th>Deadline</th>
+                    <th>Freelancer</th>
+                    <th>Progress</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((w) => {
+                    const stage = STAGES[stageOf(w)];
+                    return (
+                      <tr key={w.id}>
+                        <td>
+                          <EntityCell
+                            photo={mediaUrl(w.profile_image)}
+                            name={w.work_title}
+                            sub={w.company_name || `Posted ${formatDate(w.created_at)}`}
+                          />
+                        </td>
+                        <td>
+                          <span className="lk-pill neutral">{w.category}</span>
+                        </td>
+                        <td>
+                          <span style={{ display: "inline-flex", alignItems: "center", fontWeight: 600 }}>
+                            <IndianRupee size={12} style={{ marginRight: 2 }} />
+                            {Number(w.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                          </span>
+                        </td>
+                        <td>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            <CalendarDays size={13} /> {formatDate(w.deadline)}
+                          </span>
+                        </td>
+                        <td>
+                          {flowLoading && !w.assignment ? (
+                            "\u2026"
+                          ) : w.assignment ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                              <User size={13} /> {w.assignment.name}
+                            </span>
+                          ) : (
+                            <span style={{ color: "var(--lk-slate-light)" }}>Not assigned</span>
+                          )}
+                        </td>
+                        <td>
+                          <MiniFlow work={w} loading={flowLoading && !w.assignment} />
+                        </td>
+                        <td>
+                          <span className={`lk-pill ${stage.pill}`}>{stage.label}</span>
+                        </td>
+                        <td>
+                          <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>
+                            <button className="lk-icon-btn link" title="View work & flow" onClick={() => setViewId(w.id)}>
+                              <Eye size={15} />
+                            </button>
+                            {w.whatsapp_number && (
+                              <a
+                                className="lk-icon-btn link"
+                                title="WhatsApp the owner"
+                                href={`https://wa.me/${String(w.whatsapp_number).replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <MessageCircle size={15} />
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <WorkDetailModal work={viewWork} loading={flowLoading && !viewWork?.assignment} onClose={() => setViewId(null)} />
+    </>
+  );
+}

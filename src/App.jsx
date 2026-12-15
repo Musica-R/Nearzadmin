@@ -12,6 +12,7 @@ import NearStalls from "./pages/NearStalls";
 import Categories from "./pages/Categories";
 import AddVendor from "./pages/AddVendor";
 import JobList from "./pages/Joblist";
+import StudentEntrepreneur from "./pages/StudentEntrepreneur";
 
 function AdminLayout({ children, onMenu }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -49,6 +50,7 @@ export default function App() {
                       <Route path="/near-stalls" element={<NearStalls onMenu={openMenu} />} />
                       <Route path="/categories" element={<Categories onMenu={openMenu} />} />
                        <Route path="/jobs" element={<JobList onMenu={openMenu} />} />
+                      <Route path="/student-entrepreneur" element={<StudentEntrepreneur onMenu={openMenu} />} />
                     </Routes>
                   )}
                 </AdminLayout>
