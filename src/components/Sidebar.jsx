@@ -11,6 +11,7 @@ import {
   FileText,
   Briefcase,
   GraduationCap,
+  LifeBuoy,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import "../Style/Sidebar.css";
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { to: "/near-stalls", label: "Near Stalls", icon: Store },
   { to: "/jobs", label: "Job List", icon: Briefcase },
   { to: "/student-entrepreneur", label: "Student Entrepreneur", icon: GraduationCap },
+  { to: "/freelancer-issues", label: "Freelancer Issues", icon: LifeBuoy },
   { to: "/vendors/add", label: "Register Vendor", icon: FileText },
   { to: "/categories", label: "Categories", icon: Tags },
 ];

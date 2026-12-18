@@ -15,15 +15,20 @@ import {
   Circle,
   BadgeCheck,
   Hourglass,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import Topbar from "../components/Topbar";
 import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
 // Same "lk-" classes as Job List / Near Stalls — no new stylesheet needed.
 import "../Style/NearStalls.css";
 import "../Style/Vendors.css";
+// Responsive layout (desktop + mobile) for this page
+import "../Style/StudentEntrepreneur.css";
 
 /* ------------------------------------------------------------------ */
-/* API  (GET works, then GET the assignment of every work)             */
+/* API  (GET all-works, GET the assignment of every work,              */
+/*       POST change-work-status)                                      */
 /* ------------------------------------------------------------------ */
 
 const API_BASE = "https://booking.mpdatahub.com/api";
@@ -44,6 +49,27 @@ const getJson = async (path, params) => {
   return data;
 };
 
+const postJson = async (path, body) => {
+  const token = localStorage.getItem("lk_token");
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || (data && data.status === false)) {
+    const first = data?.errors ? Object.values(data.errors)?.[0]?.[0] : null;
+    throw new Error(first || data?.message || `Request failed (${res.status})`);
+  }
+  return data;
+};
+
+const PER_PAGE = 10;
+
 // { data: [...] } | { data: { data: [...] } } | [...]
 const listFrom = (body) => {
   const d = body?.data ?? body;
@@ -62,6 +88,16 @@ const mediaUrl = (path) => {
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
+
+// The API gives each work a `category` object ({ id, name, ... }) next to `category_id`
+const categoryName = (w) =>
+  (typeof w?.category === "object" ? w?.category?.name : w?.category) || w?.category_name || "Uncategorized";
+
+// who posted the work: "admin" | "vendor" | ...
+const roleLabel = (w) => {
+  const r = String(w?.role || "vendor").trim();
+  return r.charAt(0).toUpperCase() + r.slice(1).toLowerCase();
+};
 
 const flag = (v) => v === true || v === 1 || v === "1" || v === "true";
 
@@ -133,7 +169,7 @@ const STAGES = {
 };
 
 const stageOf = (work) => {
-  if (["cancelled", "canceled", "closed", "inactive"].includes(String(work.status || "").toLowerCase())) return "closed";
+  if (["cancelled", "canceled", "closed"].includes(String(work.status || "").toLowerCase())) return "closed";
   const a = work.assignment;
   if (!a) return "open";
   if (a.finished) return "finished";
@@ -145,12 +181,13 @@ const stageOf = (work) => {
 
 const doneCount = (work) => flowSteps(work).filter((s) => s.done).length;
 
-const FILTERS = [
-  ["all", "All"],
-  ["open", "Open"],
-  ["running", "In progress"],
-  ["finished", "Finished"],
+// Two lists: every active work on one tab, every inactive work on the other
+const TABS = [
+  ["active", "Active"],
+  ["inactive", "Inactive"],
 ];
+
+const isInactiveWork = (w) => String(w.status || "").toLowerCase() === "inactive";
 
 const SORTS = [
   { value: "recent", label: "Newest" },
@@ -198,6 +235,53 @@ function MiniFlow({ work, loading }) {
       </div>
       <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: "var(--lk-slate)" }}>
         {loading ? "Loading\u2026" : `${done}/${steps.length} steps`}
+      </span>
+    </div>
+  );
+}
+
+// Active / Inactive switch (POST /freelancer/change-work-status)
+function ActiveSwitch({ active, busy, onToggle }) {
+  return (
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={active}
+        aria-label={active ? "Set inactive" : "Set active"}
+        title={active ? "Click to make inactive" : "Click to make active"}
+        onClick={onToggle}
+        disabled={busy}
+        style={{
+          position: "relative",
+          width: 42,
+          height: 24,
+          border: "none",
+          borderRadius: 999,
+          padding: 0,
+          cursor: busy ? "wait" : "pointer",
+          background: active ? "#16a34a" : "#cbd5e1",
+          opacity: busy ? 0.6 : 1,
+          transition: "background .2s",
+          flex: "none",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 3,
+            left: active ? 21 : 3,
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            background: "#fff",
+            boxShadow: "0 1px 3px rgba(0,0,0,.3)",
+            transition: "left .2s",
+          }}
+        />
+      </button>
+      <span style={{ fontSize: 12.5, fontWeight: 600, color: active ? "#15803d" : "#64748b", minWidth: 54 }}>
+        {busy ? "Saving\u2026" : active ? "Active" : "Inactive"}
       </span>
     </div>
   );
@@ -299,7 +383,7 @@ function WorkDetailModal({ work, loading, onClose }) {
 
   return (
     <div className="lk-modal-overlay" onClick={onClose}>
-      <div className="lk-vdetail" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className="lk-vdetail se-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <button className="lk-vdetail__close" onClick={onClose} title="Close">
           <X size={18} />
         </button>
@@ -317,7 +401,7 @@ function WorkDetailModal({ work, loading, onClose }) {
             <p className="lk-vdetail__subname">{work.company_name || "No company name"}</p>
             <div className="lk-vdetail__badges">
               <span className="lk-pill">
-                <Tag size={12} /> {work.category}
+                <Tag size={12} /> {categoryName(work)}
               </span>
               <span className={`lk-pill ${stage.pill}`}>
                 <BadgeCheck size={12} /> {stage.label}
@@ -337,8 +421,8 @@ function WorkDetailModal({ work, loading, onClose }) {
           </div>
           <div className="lk-vdetail__card">
             <span className="lk-vdetail__card-label">Posted by</span>
-            <span className="lk-vdetail__card-value">User #{work.user_id}</span>
-            <span className="lk-vdetail__card-sub">{work.role || "vendor"}</span>
+            <span className="lk-vdetail__card-value">{roleLabel(work)}</span>
+            <span className="lk-vdetail__card-sub">User #{work.user_id}</span>
           </div>
           <div className="lk-vdetail__card">
             <span className="lk-vdetail__card-label">WhatsApp</span>
@@ -399,16 +483,18 @@ export default function StudentEntrepreneur({ onMenu }) {
   const [error, setError] = useState("");
 
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [tab, setTab] = useState("active");
   const [sortBy, setSortBy] = useState("recent");
   const [viewId, setViewId] = useState(null);
+  const [pages, setPages] = useState({ open: 1, finished: 1 });
+  const [busyId, setBusyId] = useState(null);
 
   const load = useCallback(async (isRefresh) => {
     isRefresh ? setRefreshing(true) : setLoading(true);
     setError("");
     try {
-      // 1) GET /freelancer-works
-      const list = listFrom(await getJson("/freelancer-works")).map((w) => ({ ...w, assignment: null }));
+      // 1) GET /freelancer/all-works
+      const list = listFrom(await getJson("/freelancer/all-works")).map((w) => ({ ...w, assignment: null }));
       setWorks(list);
       setLoading(false);
 
@@ -444,6 +530,21 @@ export default function StudentEntrepreneur({ onMenu }) {
     load(false);
   }, [load]);
 
+  // POST /freelancer/change-work-status  { work_id, status: "active" | "inactive" }
+  const toggleStatus = async (work) => {
+    const next = String(work.status).toLowerCase() === "active" ? "inactive" : "active";
+    setBusyId(work.id);
+    setError("");
+    try {
+      await postJson("/freelancer/change-work-status", { work_id: work.id, status: next });
+      setWorks((prev) => prev.map((w) => (w.id === work.id ? { ...w, status: next } : w)));
+    } catch (e) {
+      setError(e.message || "Couldn't change the work status.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const stats = useMemo(() => {
     const stages = works.map(stageOf);
     return {
@@ -455,15 +556,18 @@ export default function StudentEntrepreneur({ onMenu }) {
     };
   }, [works]);
 
+  const tabCounts = useMemo(() => {
+    const inactive = works.filter(isInactiveWork).length;
+    return { active: works.length - inactive, inactive };
+  }, [works]);
+
+  // works of the selected tab (Active / Inactive) after search + sort
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const arr = works.filter((w) => {
-      const stage = stageOf(w);
-      if (filter === "open" && stage !== "open") return false;
-      if (filter === "running" && !["assigned", "in_progress", "delivered", "paid"].includes(stage)) return false;
-      if (filter === "finished" && stage !== "finished") return false;
+      if (tab === "inactive" ? !isInactiveWork(w) : isInactiveWork(w)) return false;
       if (!q) return true;
-      return [w.work_title, w.company_name, w.category, w.description, w.assignment?.name].some((t) =>
+      return [w.work_title, w.company_name, categoryName(w), roleLabel(w), w.description, w.assignment?.name].some((t) =>
         String(t || "").toLowerCase().includes(q)
       );
     });
@@ -472,125 +576,97 @@ export default function StudentEntrepreneur({ onMenu }) {
       arr.sort((a, b) => new Date(a.deadline || "9999-12-31") - new Date(b.deadline || "9999-12-31"));
     else arr.sort((a, b) => Number(b.id) - Number(a.id));
     return arr;
-  }, [works, query, filter, sortBy]);
+  }, [works, query, tab, sortBy]);
+
+  // inside each tab: works still running (open / in progress) and works that are finished
+  const openList = useMemo(() => visible.filter((w) => stageOf(w) !== "finished"), [visible]);
+  const finishedList = useMemo(() => visible.filter((w) => stageOf(w) === "finished"), [visible]);
+
+  // back to page 1 whenever the tab, search or sort changes
+  useEffect(() => {
+    setPages({ open: 1, finished: 1 });
+  }, [query, tab, sortBy]);
 
   const viewWork = works.find((w) => w.id === viewId) || null;
 
-  return (
-    <>
-      <Topbar
-        title="Student Entrepreneur"
-        subtitle="Freelance works posted for students and their progress"
-        onMenu={onMenu}
-        onRefresh={() => load(true)}
-        refreshing={refreshing}
-      />
-
-      <div className="lk-content">
-        <ErrorBanner message={error} />
-
-        <div className="lk-stats-grid">
-          <StatCard tone="violet" icon={<GraduationCap size={20} />} label="Total Works" value={stats.total} sub="All posted works" />
-          <StatCard tone="indigo" icon={<Clock size={20} />} label="Open Works" value={stats.open} sub="Waiting for a freelancer" />
-          <StatCard tone="rose" icon={<Hourglass size={20} />} label="In Progress" value={stats.running} sub="Assigned to a freelancer" />
-          <StatCard tone="violet" icon={<CheckCircle2 size={20} />} label="Finished" value={stats.finished} sub={`${formatINR(stats.value)} total value`} />
-        </div>
-
-        <div className="lk-panel">
-          <div className="lk-panel__head">
-            <div>
-              <h2>All works</h2>
-              <div className="lk-panel__head-sub">
-                {visible.length} of {works.length} shown
-                {flowLoading ? " \u00b7 loading progress\u2026" : ""}
-              </div>
-            </div>
-            <div className="lk-panel__head-actions">
-              <SearchInput value={query} onChange={setQuery} placeholder={"Search work, company, freelancer\u2026"} />
-              <SortDropdown value={sortBy} onChange={setSortBy} />
-              <Link to="/vendors/add" className="lk-btn primary" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Plus size={15} /> Add work
-              </Link>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "14px 22px 0" }}>
-            {FILTERS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={`lk-chip ${filter === key ? "lk-chip--active" : ""}`}
-                onClick={() => setFilter(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {loading ? (
-            <Loader />
-          ) : visible.length === 0 ? (
-            <EmptyState message={works.length ? "No works match your filter." : "No work has been posted yet."} />
-          ) : (
-            <div className="lk-table-wrap">
-              <table className="lk-table">
+  // the works table (the same columns for both sections)
+  const renderTable = (rows) => (
+    <div className="lk-table-wrap se-wrap">
+              <table className="lk-table se-table">
                 <thead>
                   <tr>
-                    <th className="shop-column">Work</th>
+                    <th className="shop-column se-work">Work</th>
                     <th>Category</th>
+                    <th>Posted by</th>
                     <th>Amount</th>
                     <th>Deadline</th>
                     <th>Freelancer</th>
                     <th>Progress</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Actions</th>
+                    <th>Stage</th>
+                    <th>Active / Inactive</th>
+                    <th className="se-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((w) => {
+                  {rows.map((w) => {
                     const stage = STAGES[stageOf(w)];
                     return (
                       <tr key={w.id}>
-                        <td>
+                        <td className="se-work" data-label="Work">
                           <EntityCell
                             photo={mediaUrl(w.profile_image)}
                             name={w.work_title}
                             sub={w.company_name || `Posted ${formatDate(w.created_at)}`}
                           />
                         </td>
-                        <td>
-                          <span className="lk-pill neutral">{w.category}</span>
+                        <td data-label="Category">
+                          <span className="lk-pill neutral">{categoryName(w)}</span>
                         </td>
-                        <td>
-                          <span style={{ display: "inline-flex", alignItems: "center", fontWeight: 600 }}>
+                        <td data-label="Posted by">
+                          <span className="se-role">
+                            <span className={`lk-pill ${String(w.role).toLowerCase() === "admin" ? "" : "neutral"}`}>
+                              {roleLabel(w)}
+                            </span>
+                            <span className="se-role__id">User #{w.user_id}</span>
+                          </span>
+                        </td>
+                        <td data-label="Amount">
+                          <span className="se-cell" style={{ fontWeight: 600 }}>
                             <IndianRupee size={12} style={{ marginRight: 2 }} />
                             {Number(w.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
                           </span>
                         </td>
-                        <td>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <td data-label="Deadline">
+                          <span className="se-cell">
                             <CalendarDays size={13} /> {formatDate(w.deadline)}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Freelancer">
                           {flowLoading && !w.assignment ? (
                             "\u2026"
                           ) : w.assignment ? (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            <span className="se-cell">
                               <User size={13} /> {w.assignment.name}
                             </span>
                           ) : (
                             <span style={{ color: "var(--lk-slate-light)" }}>Not assigned</span>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Progress">
                           <MiniFlow work={w} loading={flowLoading && !w.assignment} />
                         </td>
-                        <td>
+                        <td data-label="Stage">
                           <span className={`lk-pill ${stage.pill}`}>{stage.label}</span>
                         </td>
-                        <td>
-                          <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>
+                        <td data-label="Active / Inactive">
+                          <ActiveSwitch
+                            active={String(w.status).toLowerCase() === "active"}
+                            busy={busyId === w.id}
+                            onToggle={() => toggleStatus(w)}
+                          />
+                        </td>
+                        <td className="se-right" data-label="Actions">
+                          <div className="lk-row-actions">
                             <button className="lk-icon-btn link" title="View work & flow" onClick={() => setViewId(w.id)}>
                               <Eye size={15} />
                             </button>
@@ -612,7 +688,127 @@ export default function StudentEntrepreneur({ onMenu }) {
                   })}
                 </tbody>
               </table>
+    </div>
+  );
+
+  // one section = heading + table + its own pagination (10 works per page)
+  const renderSection = (key, title, hint, list) => {
+    const total = list.length;
+    const lastPage = Math.max(1, Math.ceil(total / PER_PAGE));
+    const currentPage = Math.min(pages[key] || 1, lastPage);
+    const rows = list.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE);
+    const rangeFrom = total === 0 ? 0 : (currentPage - 1) * PER_PAGE + 1;
+    const rangeTo = Math.min(currentPage * PER_PAGE, total);
+    const goTo = (n) => setPages((prev) => ({ ...prev, [key]: n }));
+
+    return (
+      <section className="se-section" key={key}>
+        <div className="se-section__head">
+          <h3>
+            {title} <span className="se-section__count">{total}</span>
+          </h3>
+          <p>{hint}</p>
+        </div>
+
+        {total === 0 ? (
+          <EmptyState
+            message={
+              works.length === 0
+                ? "No work has been posted yet."
+                : query
+                ? "No works match your search."
+                : `No ${key} works in the ${tab} list.`
+            }
+          />
+        ) : (
+          renderTable(rows)
+        )}
+
+        {total > 0 && (
+          <div className="lk-pagination se-pagination">
+            <span className="lk-pagination__showing">
+              Showing {rangeFrom} to {rangeTo} of {total} works
+            </span>
+            <div className="lk-pagination__controls">
+              <button className="lk-pagination__arrow" onClick={() => goTo(currentPage - 1)} disabled={currentPage <= 1 || refreshing}>
+                <ChevronLeft size={16} />
+              </button>
+              <span className="lk-pagination__pagebtn">{currentPage}</span>
+              <button
+                className="lk-pagination__arrow"
+                onClick={() => goTo(currentPage + 1)}
+                disabled={currentPage >= lastPage || refreshing}
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  return (
+    <>
+      <Topbar
+        title="Student Entrepreneur"
+        subtitle="Freelance works posted for students and their progress"
+        onMenu={onMenu}
+        onRefresh={() => load(true)}
+        refreshing={refreshing}
+      />
+
+      <div className="lk-content">
+        <ErrorBanner message={error} />
+
+        <div className="lk-stats-grid se-stats">
+          <StatCard tone="violet" icon={<GraduationCap size={20} />} label="Total Works" value={stats.total} sub="All posted works" />
+          <StatCard tone="indigo" icon={<Clock size={20} />} label="Open Works" value={stats.open} sub="Waiting for a freelancer" />
+          <StatCard tone="rose" icon={<Hourglass size={20} />} label="In Progress" value={stats.running} sub="Assigned to a freelancer" />
+          <StatCard tone="violet" icon={<CheckCircle2 size={20} />} label="Finished" value={stats.finished} sub={`${formatINR(stats.value)} total value`} />
+        </div>
+
+        <div className="lk-panel">
+          <div className="lk-panel__head se-head">
+            <div>
+              <h2>All works</h2>
+              <div className="lk-panel__head-sub">
+                {visible.length} {tab} works &middot; {works.length} in total
+                {flowLoading ? " \u00b7 loading progress\u2026" : ""}
+              </div>
+            </div>
+            <div className="lk-panel__head-actions se-head-actions">
+              <SearchInput value={query} onChange={setQuery} placeholder={"Search work, company, freelancer\u2026"} />
+              <SortDropdown value={sortBy} onChange={setSortBy} />
+              <Link to="/vendors/add" className="lk-btn primary se-add">
+                <Plus size={15} /> Add work
+              </Link>
+            </div>
+          </div>
+
+          <div className="se-tabs" role="tablist">
+            {TABS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                className={`se-tab ${tab === key ? "se-tab--active" : ""}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+                <span className="se-tab__count">{tabCounts[key]}</span>
+              </button>
+            ))}
+          </div>
+
+          {loading ? (
+            <Loader />
+          ) : (
+            <>
+              {renderSection("open", "Open works", "Waiting for a freelancer or still in progress", openList)}
+              {renderSection("finished", "Finished works", "Approved and closed by the owner", finishedList)}
+            </>
           )}
         </div>
       </div>

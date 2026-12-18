@@ -2,6 +2,11 @@ import { useEffect, useState, useCallback } from "react";
 import api, { CATEGORY_TYPES } from "../api/client";
 import Topbar from "../components/Topbar";
 import { Loader, EmptyState, ErrorBanner } from "../components/Common";
+import FreelancerCategories from "./FreelancerCategories";
+
+// Extra tab: the Student Entrepreneur (freelancer) work categories, managed by its own API
+const FREELANCER_TAB = "Student Freelancer";
+const TABS = [...CATEGORY_TYPES, FREELANCER_TAB];
 
 const emptyCatForm = { id: null, name: "", type: CATEGORY_TYPES[0], image: null, status: 1 };
 const emptySubForm = { id: null, category_id: null, name: "", image: null, status: 1 };
@@ -17,6 +22,8 @@ function extractCategory(res) {
 
 export default function Categories({ onMenu }) {
   const [type, setType] = useState(CATEGORY_TYPES[0]);
+  const [flRefreshKey, setFlRefreshKey] = useState(0);
+  const isFreelancerTab = type === FREELANCER_TAB;
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -72,6 +79,10 @@ export default function Categories({ onMenu }) {
     setSelectedId(null);
     setSelectedCategory(null);
     setSubError("");
+    if (type === FREELANCER_TAB) {
+      setLoading(false); // the freelancer tab loads its own data
+      return;
+    }
     load(type, false);
   }, [type, load]);
 
@@ -205,7 +216,7 @@ export default function Categories({ onMenu }) {
         title="Categories"
         subtitle="Service categories shown to users, by type"
         onMenu={onMenu}
-        onRefresh={() => load(type, true)}
+        onRefresh={() => (isFreelancerTab ? setFlRefreshKey((k) => k + 1) : load(type, true))}
         refreshing={refreshing}
       />
       <div className="lk-content">
@@ -214,22 +225,30 @@ export default function Categories({ onMenu }) {
           <div className="lk-panel__head">
             <div>
               <h2>Categories</h2>
-              <div className="lk-panel__head-sub">Click a category to view its subcategories</div>
+              <div className="lk-panel__head-sub">
+                {isFreelancerTab
+                  ? "Categories for works posted by student entrepreneurs"
+                  : "Click a category to view its subcategories"}
+              </div>
             </div>
-            <button className="lk-btn lk-btn--primary" onClick={openAddCategory}>
-              + Add category
-            </button>
+            {!isFreelancerTab && (
+              <button className="lk-btn lk-btn--primary" onClick={openAddCategory}>
+                + Add category
+              </button>
+            )}
           </div>
 
           <div className="lk-tabs">
-            {CATEGORY_TYPES.map((t) => (
+            {TABS.map((t) => (
               <button key={t} className={`lk-tab ${t === type ? "active" : ""}`} onClick={() => setType(t)}>
                 {t}
               </button>
             ))}
           </div>
 
-          {loading ? (
+          {isFreelancerTab ? (
+            <FreelancerCategories embedded refreshKey={flRefreshKey} />
+          ) : loading ? (
             <Loader />
           ) : rows.length === 0 ? (
             <EmptyState message="No categories found for this type." />

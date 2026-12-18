@@ -45,14 +45,17 @@ const TABS = [
 const API_BASE = "https://booking.mpdatahub.com/api";
 const FREELANCER_WORKS_URL = `${API_BASE}/freelancer-works`;
 
-// Exactly the values the API accepts for the work `category`
-const WORK_CATEGORIES = [
-  "Design & Posters",
-  "Website & App",
-  "Video & Photo",
-  "Writing",
-  "Marketing",
-  "Other",
+// GET /freelancer-categories gives the live list (managed on the Freelancer Categories page);
+// this list is only the fallback while it loads or if the request fails.
+const FREELANCER_CATEGORIES_URL = `${API_BASE}/freelancer-categories`;
+// A work now stores `category_id` (the API returns it with a `category` object), so each entry has an id.
+const DEFAULT_WORK_CATEGORIES = [
+  { id: 1, name: "Design & Posters" },
+  { id: 2, name: "Website & App" },
+  { id: 3, name: "Video & Photo" },
+  { id: 4, name: "Writing" },
+  { id: 5, name: "Marketing" },
+  { id: 6, name: "Other" },
 ];
 
 const todayISO = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
@@ -243,7 +246,7 @@ const initialState = {
 
   // Student Entrepreneur (freelance work)
   work_title: "",
-  work_category: "Design & Posters",
+  work_category: "1", // freelancer category id
   work_description: "",
   amount: "",
   deadline: "",
@@ -305,6 +308,7 @@ export default function AddVendor({ onMenu }) {
 
   const [form, setForm] = useState(() => ({ ...initialState, type: visibleTabs[0].key }));
   const [categories, setCategories] = useState([]);
+  const [workCategories, setWorkCategories] = useState(DEFAULT_WORK_CATEGORIES);
   const [cities, setCities] = useState([]);
   const [activityCategories, setActivityCategories] = useState([]);
   const [activityCategoriesLoading, setActivityCategoriesLoading] = useState(false);
@@ -321,6 +325,28 @@ export default function AddVendor({ onMenu }) {
       .cities()
       .then((res) => setCities(Array.isArray(res?.data) ? res.data : res || []))
       .catch(() => setCities([]));
+
+    // Student Entrepreneur work categories (active ones only)
+    const token = localStorage.getItem("lk_token");
+    fetch(FREELANCER_CATEGORIES_URL, {
+      headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    })
+      .then((r) => r.json())
+      .then((body) => {
+        const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.data?.data) ? body.data.data : [];
+        const items = list
+          .filter((c) => String(c.status).toLowerCase() === "active" && c.name && c.id != null)
+          .map((c) => ({ id: c.id, name: String(c.name) }));
+        if (items.length) {
+          setWorkCategories(items);
+          setForm((prev) =>
+            items.some((c) => String(c.id) === String(prev.work_category))
+              ? prev
+              : { ...prev, work_category: String(items[0].id) }
+          );
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // If the allowed tabs change (e.g. user switched), make sure the active tab is valid
@@ -435,7 +461,9 @@ export default function AddVendor({ onMenu }) {
 
     if (form.type === "freelancer") {
       fd.append("work_title", form.work_title);
-      fd.append("category", form.work_category);
+      // the API now keeps the category by id; the name is sent too so older backends still accept it
+      fd.append("category_id", form.work_category);
+      fd.append("category", workCategories.find((c) => String(c.id) === String(form.work_category))?.name || "");
       if (form.company_name) fd.append("company_name", form.company_name);
       fd.append("description", form.work_description);
       fd.append("amount", form.amount);
@@ -657,9 +685,9 @@ export default function AddVendor({ onMenu }) {
                       </span>
                       <Field icon={Tag}>
                         <select name="work_category" value={form.work_category} onChange={handleChange} required>
-                          {WORK_CATEGORIES.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
+                          {workCategories.map((c) => (
+                            <option key={c.id} value={String(c.id)}>
+                              {c.name}
                             </option>
                           ))}
                         </select>

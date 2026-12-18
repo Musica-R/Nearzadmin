@@ -1,0 +1,436 @@
+/* Student Entrepreneur page — desktop + mobile layout (classes prefixed "se-") */
+.se-stats {
+    gap: 16px;
+}
+
+.se-stats .lk-stat-cards {
+    min-width: 0;
+}
+
+.se-head {
+    align-items: center;
+}
+
+.se-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.se-head-actions .lk-search {
+    min-width: 220px;
+}
+
+.se-add {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.se-chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 14px 22px;
+    align-items: center;
+}
+
+.se-chips .lk-chip {
+    flex: none;
+    white-space: nowrap;
+}
+
+.lk-table.se-table {
+    table-layout: auto;
+}
+
+.se-table th,
+.se-table td {
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.se-table td.se-work {
+    white-space: normal;
+    min-width: 240px;
+    max-width: 300px;
+}
+
+.se-table th.se-right,
+.se-table td.se-right {
+    text-align: right;
+}
+
+.se-table td.se-right .lk-row-actions {
+    justify-content: flex-end;
+}
+
+.se-table .se-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.se-role {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+
+.se-role__id {
+    font-size: 11.5px;
+    color: var(--lk-slate);
+}
+
+.se-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.se-pagination .lk-pagination__controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ---------- tablet ---------- */
+@media (max-width: 900px) {
+    .se-stats {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+    }
+
+    .se-head-actions {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .se-head-actions .lk-search {
+        flex: 1 1 220px;
+    }
+}
+
+/* ---------- mobile: every work becomes a card ---------- */
+@media (max-width: 767px) {
+    .se-stats {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .se-stats .lk-stat-cards {
+        padding: 12px;
+        gap: 10px;
+    }
+
+    .se-stats .lk-stat-cards__icon {
+        flex: none;
+    }
+
+    .se-stats .lk-stat-cards__wave {
+        display: none;
+    }
+
+    .se-stats .lk-stat-cards__sub {
+        font-size: 10.5px;
+        line-height: 1.3;
+    }
+
+    .se-head {
+        padding: 14px 16px;
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .se-head-actions {
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+        gap: 10px;
+    }
+
+    .se-head-actions .lk-search {
+        width: 100%;
+        min-width: 0;
+        flex: none;
+        box-sizing: border-box;
+    }
+
+    .se-head-actions .lk-sort {
+        width: 100%;
+        justify-content: space-between;
+        box-sizing: border-box;
+    }
+
+    .se-add {
+        width: 100%;
+        box-sizing: border-box;
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+
+    .se-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 12px 16px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .se-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    .se-wrap {
+        overflow: visible;
+        padding: 4px 0 2px;
+    }
+
+    .lk-table.se-table,
+    .se-table thead,
+    .se-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .se-table thead {
+        display: none;
+    }
+
+    .lk-table.se-table tbody tr {
+        display: block;
+        margin: 12px 14px;
+        padding: 6px 14px;
+        border: 1px solid var(--lk-border);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: var(--lk-shadow-sm);
+    }
+
+    .lk-table.se-table tbody tr td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 0;
+        text-align: right;
+        white-space: normal;
+        border-bottom: 1px dashed var(--lk-border);
+        min-width: 0;
+        max-width: none;
+    }
+
+    .lk-table.se-table tbody tr td:last-child {
+        border-bottom: none;
+    }
+
+    .lk-table.se-table tbody tr td::before {
+        content: attr(data-label);
+        flex: none;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--lk-slate);
+    }
+
+    .lk-table.se-table tbody tr td.se-work {
+        display: block;
+        text-align: left;
+        padding: 10px 0 12px;
+        border-bottom: 1px solid var(--lk-border);
+    }
+
+    .lk-table.se-table tbody tr td.se-work::before {
+        display: none;
+    }
+
+    .se-table td.se-right .lk-row-actions {
+        justify-content: flex-end;
+    }
+
+    .se-role {
+        align-items: flex-end;
+    }
+
+    .se-table .lk-cell-entity strong {
+        font-size: 14px;
+    }
+
+    .se-table .lk-cell-entity span {
+        font-size: 12px;
+    }
+
+    .se-table .lk-cell-entity {
+        min-width: 0;
+    }
+
+    .lk-pagination.se-pagination {
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 14px 16px;
+        text-align: center;
+    }
+
+    .se-pagination .lk-pagination__controls {
+        justify-content: center;
+    }
+}
+
+@media (max-width: 380px) {
+    .se-stats .lk-stat-cards__icon {
+        display: none;
+    }
+}
+
+/* ---------- detail popup ---------- */
+.se-modal {
+    max-height: 92vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+@media (max-width: 600px) {
+    .se-modal {
+        width: calc(100vw - 24px);
+        max-width: none;
+        padding: 18px 16px;
+    }
+
+    .se-modal .lk-vdetail__header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+
+    .se-modal .lk-vdetail__grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+}
+
+@media (max-width: 380px) {
+    .se-modal .lk-vdetail__grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------- Active / Inactive tabs + Open / Finished sections ---------- */
+.se-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 14px 22px 0;
+    border-bottom: 1px solid var(--lk-border);
+}
+
+.se-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    margin-bottom: -1px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--lk-slate);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.se-tab:hover {
+    color: var(--lk-ink);
+}
+
+.se-tab--active {
+    color: var(--lk-primary-dark);
+    border-bottom-color: var(--lk-primary-dark);
+}
+
+.se-tab__count {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #eef1f6;
+    color: var(--lk-slate);
+    font-size: 11.5px;
+    text-align: center;
+}
+
+.se-tab--active .se-tab__count {
+    background: #ece8ff;
+    color: var(--lk-primary-dark);
+}
+
+.se-section {
+    padding-bottom: 6px;
+}
+
+.se-section+.se-section {
+    margin-top: 10px;
+    border-top: 8px solid #f4f6fa;
+}
+
+.se-section__head {
+    padding: 18px 22px 6px;
+}
+
+.se-section__head h3 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15.5px;
+    color: var(--lk-ink);
+}
+
+.se-section__head p {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: var(--lk-slate);
+}
+
+.se-section__count {
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: #eef1f6;
+    color: var(--lk-slate);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+@media (max-width: 767px) {
+    .se-tabs {
+        padding: 10px 16px 0;
+    }
+
+    .se-tab {
+        flex: 1;
+        justify-content: center;
+        padding: 10px 8px;
+    }
+
+    .se-section__head {
+        padding: 16px 16px 4px;
+    }
+
+    .se-section+.se-section {
+        margin-top: 6px;
+    }
+}

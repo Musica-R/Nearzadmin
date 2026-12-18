@@ -13,6 +13,7 @@ import Categories from "./pages/Categories";
 import AddVendor from "./pages/AddVendor";
 import JobList from "./pages/Joblist";
 import StudentEntrepreneur from "./pages/StudentEntrepreneur";
+import FreelancerIssues from "./pages/FreelancerIssues";
 
 function AdminLayout({ children, onMenu }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -51,6 +52,7 @@ export default function App() {
                       <Route path="/categories" element={<Categories onMenu={openMenu} />} />
                        <Route path="/jobs" element={<JobList onMenu={openMenu} />} />
                       <Route path="/student-entrepreneur" element={<StudentEntrepreneur onMenu={openMenu} />} />
+                      <Route path="/freelancer-issues" element={<FreelancerIssues onMenu={openMenu} />} />
                     </Routes>
                   )}
                 </AdminLayout>
