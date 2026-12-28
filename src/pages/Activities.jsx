@@ -18,7 +18,7 @@ import {
 import api from "../api/client";
 import Topbar from "../components/Topbar";
 import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
-import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
+import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell, StatusToggle } from "../components/Common";
 import "../Style/Activities.css";
 
 const ACTIVITY_TYPES = ["Learning & Training", "Sports & Fitness"];
@@ -70,7 +70,7 @@ function toTimeInputValue(t) {
 function ActivityDetailModal({ activity, onClose, onEdit }) {
   if (!activity) return null;
 
-  const isActive = Number(activity.status) === 1;
+  const isActive = activity.status === "active";
   const wa = waLink(activity.whatsapp_number);
 
   return (
@@ -250,7 +250,7 @@ function ActivityEditModal({ activity, onClose, onSaved }) {
         pincode: activity.pincode || "",
         google_map_link: activity.google_map_link || "",
         city_id: activity.city_id ? String(activity.city_id) : "",
-        status: Number(activity.status) === 1 ? "1" : "0",
+        status: activity.status === "active" ? "active" : "inactive",
       });
       setPhotoFile(null);
       setError("");
@@ -295,11 +295,13 @@ function ActivityEditModal({ activity, onClose, onSaved }) {
         pincode: form.pincode,
         google_map_link: form.google_map_link,
         city_id: form.city_id,
-        status: form.status,
       };
       if (photoFile) payload.profile_photo = photoFile;
 
       const res = await api.updateActivity(activity.id, payload);
+      if (form.status !== (activity.status === "active" ? "active" : "inactive")) {
+        await api.updateActivityStatus(activity.id, form.status);
+      }
 
       const cat = allCategories.find((c) => String(c.id) === String(form.category_id));
       const city = cities.find((c) => String(c.id) === String(form.city_id));
@@ -311,7 +313,7 @@ function ActivityEditModal({ activity, onClose, onSaved }) {
           category: cat ? { ...activity.category, id: cat.id, name: cat.name, type: cat.type } : activity.category,
           city: city ? { ...activity.city, id: city.id, name: city.name } : activity.city,
         };
-      onSaved(updated);
+      onSaved({ ...updated, id: activity.id, status: form.status });
     } catch (e2) {
       setError(e2.message || "Couldn't save changes.");
     } finally {
@@ -439,8 +441,8 @@ function ActivityEditModal({ activity, onClose, onSaved }) {
             <label>
               Status
               <select value={form.status} onChange={(e) => update("status", e.target.value)}>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
               </select>
             </label>
           </div>
@@ -629,6 +631,22 @@ export default function Activities({ onMenu }) {
     load(true, p);
   }
 
+  const [statusBusyId, setStatusBusyId] = useState(null);
+
+  async function toggleStatus(a) {
+    const status = a.status === "active" ? "inactive" : "active";
+    setStatusBusyId(a.id);
+    setError("");
+    try {
+      await api.updateActivityStatus(a.id, status);
+      setRows((prev) => prev.map((r) => (r.id === a.id ? { ...r, status } : r)));
+    } catch (e) {
+      setError(e.message || "Couldn't update the status.");
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   function handleActivitySaved(updated) {
     setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
     setViewTarget((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
@@ -671,6 +689,7 @@ export default function Activities({ onMenu }) {
                     <th>Availability</th>
                     <th>Registered By</th>
                     <th>Map</th>
+                    <th>Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -699,6 +718,13 @@ export default function Activities({ onMenu }) {
                         ) : (
                           "\u2014"
                         )}
+                      </td>
+                      <td>
+                        <StatusToggle
+                          active={a.status === "active"}
+                          busy={statusBusyId === a.id}
+                          onChange={() => toggleStatus(a)}
+                        />
                       </td>
                       <td>
                         <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>

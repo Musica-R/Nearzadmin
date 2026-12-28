@@ -24,7 +24,7 @@ import {
 import api from "../api/client";
 import Topbar from "../components/Topbar";
 import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
-import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
+import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell, StatusToggle } from "../components/Common";
 // Reuses the same "lk-" component classes as NearStalls / Activities — no new stylesheet needed.
 import "../Style/NearStalls.css";
 
@@ -39,6 +39,11 @@ const SORT_OPTIONS = [
   { value: "salary_low", label: "Salary: Low to High" },
   { value: "deadline", label: "Deadline: Soonest" },
 ];
+
+// The jobs list returns 0/1, while the status API takes "active"/"inactive"
+function isJobActive(job) {
+  return job.status === "active" || Number(job.status) === 1;
+}
 
 function formatDate(d) {
   if (!d) return "\u2014";
@@ -105,7 +110,7 @@ function SortDropdown({ value, onChange }) {
 function JobDetailModal({ job, onClose, onEdit }) {
   if (!job) return null;
 
-  const isActive = Number(job.status) === 1;
+  const isActive = isJobActive(job);
 
   return (
     <div className="lk-modal-overlay" onClick={onClose}>
@@ -331,7 +336,7 @@ function JobEditModal({ job, onClose, onSaved }) {
         benefits: job.benefits || "",
         responsibilities: job.responsibilities || "",
         requirements: job.requirements || "",
-        status: Number(job.status) === 1 ? "1" : "0",
+        status: isJobActive(job) ? "active" : "inactive",
       });
       setLogoFile(null);
       setError("");
@@ -349,10 +354,13 @@ function JobEditModal({ job, onClose, onSaved }) {
     setSaving(true);
     setError("");
     try {
-      const payload = { ...form };
+      const { status, ...payload } = form;
       if (logoFile) payload.logo = logoFile;
 
       const res = await api.updateJob(job.id, payload);
+      if (status !== (isJobActive(job) ? "active" : "inactive")) {
+        await api.updateJobStatus(job.id, status);
+      }
 
       const city = cities.find((c) => String(c.id) === String(form.city_id));
 
@@ -362,7 +370,7 @@ function JobEditModal({ job, onClose, onSaved }) {
           ...form,
           city_name: city ? city.name : job.city_name,
         };
-      onSaved(updated);
+      onSaved({ ...updated, id: job.id, status });
     } catch (e2) {
       setError(e2.message || "Couldn't save changes.");
     } finally {
@@ -560,8 +568,8 @@ function JobEditModal({ job, onClose, onSaved }) {
             <label>
               Status
               <select value={form.status} onChange={(e) => update("status", e.target.value)}>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
               </select>
             </label>
           </div>
@@ -704,7 +712,7 @@ export default function JobList({ onMenu }) {
   }, [load]);
 
   const stats = useMemo(() => {
-    const active = rows.filter((j) => Number(j.status) === 1).length;
+    const active = rows.filter(isJobActive).length;
     const vacancies = rows.reduce((sum, j) => sum + (Number(j.vacancies) || 0), 0);
     const cities = new Set(rows.map((j) => j.city_name).filter(Boolean));
     return { active, vacancies, cityCount: cities.size };
@@ -760,6 +768,22 @@ export default function JobList({ onMenu }) {
   function goToPage(p) {
     if (p < 1 || p > lastPage || p === page) return;
     load(true, p);
+  }
+
+  const [statusBusyId, setStatusBusyId] = useState(null);
+
+  async function toggleStatus(j) {
+    const status = isJobActive(j) ? "inactive" : "active";
+    setStatusBusyId(j.id);
+    setError("");
+    try {
+      await api.updateJobStatus(j.id, status);
+      setRows((prev) => prev.map((r) => (r.id === j.id ? { ...r, status } : r)));
+    } catch (e) {
+      setError(e.message || "Couldn't update the status.");
+    } finally {
+      setStatusBusyId(null);
+    }
   }
 
   function handleJobSaved(updated) {
@@ -820,6 +844,7 @@ export default function JobList({ onMenu }) {
                     <th>Salary</th>
                     <th>Work Mode</th>
                     <th>Posted By</th>
+                    <th>Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -839,6 +864,13 @@ export default function JobList({ onMenu }) {
                       </td>
                       <td>{j.work_mode || "\u2014"}</td>
                       <td>{j.role || "\u2014"}</td>
+                      <td>
+                        <StatusToggle
+                          active={isJobActive(j)}
+                          busy={statusBusyId === j.id}
+                          onChange={() => toggleStatus(j)}
+                        />
+                      </td>
                       <td>
                         <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>
                           <button className="lk-icon-btn link" title="View details" onClick={() => setViewTarget(j)}>

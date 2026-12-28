@@ -80,3 +80,23 @@ export function EntityCell({ photo, name, sub, fallbackLetter }) {
     </div>
   );
 }
+
+export function StatusToggle({ active, busy, onChange }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={active}
+      aria-label="Active status"
+      title={active ? "Click to deactivate" : "Click to activate"}
+      disabled={busy}
+      onClick={onChange}
+      style={{ display: "inline-flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, color: "inherit", cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1 }}
+    >
+      <span style={{ position: "relative", width: 38, height: 22, borderRadius: 11, flexShrink: 0, background: active ? "#16a34a" : "#cbd5e1", transition: "background .2s" }}>
+        <span style={{ position: "absolute", top: 3, left: active ? 19 : 3, width: 16, height: 16, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,.3)", transition: "left .2s" }} />
+      </span>
+      <span style={{ fontSize: 12, minWidth: 52, textAlign: "left" }}>{active ? "Active" : "Inactive"}</span>
+    </button>
+  );
+}

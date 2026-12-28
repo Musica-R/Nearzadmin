@@ -21,7 +21,7 @@ import {
 import api from "../api/client";
 import Topbar from "../components/Topbar";
 import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
-import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
+import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell, StatusToggle } from "../components/Common";
 import "../Style/NearStalls.css";
 
 const BADGES = ["Verified", "Popular", "New"];
@@ -122,7 +122,7 @@ function StallDetailModal({ stall, onClose, onEdit }) {
 
   if (!stall) return null;
 
-  const isActive = Number(stall.status) === 1;
+  const isActive = stall.status === "active";
   const wa = waLink(stall.whatsapp_number);
   const photos = [stall.shop_photo, stall.shop_photo2, stall.shop_photo3].filter(Boolean);
 
@@ -293,7 +293,7 @@ function StallEditModal({ stall, onClose, onSaved }) {
         pincode: stall.pincode || "",
         google_map_link: stall.google_map_link || "",
         city_id: stall.city_id ? String(stall.city_id) : "",
-        status: Number(stall.status) === 1 ? "1" : "0",
+        status: stall.status === "active" ? "active" : "inactive",
       });
       setPhotoFiles({ shop_photo: null, shop_photo2: null, shop_photo3: null });
       setError("");
@@ -328,13 +328,15 @@ function StallEditModal({ stall, onClose, onSaved }) {
         pincode: form.pincode,
         google_map_link: form.google_map_link,
         city_id: form.city_id,
-        status: form.status,
       };
       if (photoFiles.shop_photo) payload.shop_photo = photoFiles.shop_photo;
       if (photoFiles.shop_photo2) payload.shop_photo2 = photoFiles.shop_photo2;
       if (photoFiles.shop_photo3) payload.shop_photo3 = photoFiles.shop_photo3;
 
       const res = await api.updateNearStall(stall.id, payload);
+      if (form.status !== (stall.status === "active" ? "active" : "inactive")) {
+        await api.updateNearStallStatus(stall.id, form.status);
+      }
 
       const city = cities.find((c) => String(c.id) === String(form.city_id));
 
@@ -344,7 +346,7 @@ function StallEditModal({ stall, onClose, onSaved }) {
           ...form,
           city: city ? { ...stall.city, id: city.id, name: city.name } : stall.city,
         };
-      onSaved(updated);
+      onSaved({ ...updated, id: stall.id, status: form.status });
     } catch (e2) {
       setError(e2.message || "Couldn't save changes.");
     } finally {
@@ -424,8 +426,8 @@ function StallEditModal({ stall, onClose, onSaved }) {
             <label>
               Status
               <select value={form.status} onChange={(e) => update("status", e.target.value)}>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
               </select>
             </label>
           </div>
@@ -631,6 +633,22 @@ export default function NearStalls({ onMenu }) {
     load(true, p);
   }
 
+  const [statusBusyId, setStatusBusyId] = useState(null);
+
+  async function toggleStatus(s) {
+    const status = s.status === "active" ? "inactive" : "active";
+    setStatusBusyId(s.id);
+    setError("");
+    try {
+      await api.updateNearStallStatus(s.id, status);
+      setRows((prev) => prev.map((r) => (r.id === s.id ? { ...r, status } : r)));
+    } catch (e) {
+      setError(e.message || "Couldn't update the status.");
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   function handleStallSaved(updated) {
     setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
     setViewTarget((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
@@ -707,6 +725,7 @@ export default function NearStalls({ onMenu }) {
                     <th>Price</th>
                     <th>Location</th>
                     <th>Registered By</th>
+                    <th>Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -742,6 +761,13 @@ export default function NearStalls({ onMenu }) {
                       </td>
                       <td>
                         {s.role|| "-"}
+                      </td>
+                      <td>
+                        <StatusToggle
+                          active={s.status === "active"}
+                          busy={statusBusyId === s.id}
+                          onChange={() => toggleStatus(s)}
+                        />
                       </td>
                       <td>
                         <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>

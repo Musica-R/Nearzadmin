@@ -16,7 +16,7 @@ import {
 import api from "../api/client";
 import Topbar from "../components/Topbar";
 import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
-import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
+import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell, StatusToggle } from "../components/Common";
 import "../Style/Vendors.css";
 
 const VENDOR_CATEGORY_TYPE = "Home Services";
@@ -84,7 +84,7 @@ function initialSubcategoryIds(vendor) {
 function VendorDetailModal({ vendor, onClose, onEdit }) {
   if (!vendor) return null;
 
-  const isActive = Number(vendor.status) === 1;
+  const isActive = vendor.status === "active";
   const wa = waLink(vendor.whatsapp_number);
 
   return (
@@ -279,7 +279,7 @@ function VendorEditModal({ vendor, onClose, onSaved }) {
         address_line2: vendor.address_line2 || "",
         pincode: vendor.pincode || "",
         google_map_link: vendor.google_map_link || "",
-        status: Number(vendor.status) === 1 ? "1" : "0",
+        status: vendor.status === "active" ? "active" : "inactive",
         category_id: vendor.category_id ? String(vendor.category_id) : "",
         city_id: vendor.city_id ? String(vendor.city_id) : "",
         subcategory_ids: initialSubcategoryIds(vendor),
@@ -338,7 +338,6 @@ function VendorEditModal({ vendor, onClose, onSaved }) {
         address_line2: form.address_line2,
         pincode: form.pincode,
         google_map_link: form.google_map_link,
-        status: form.status,
         category_id: form.category_id,
         city_id: form.city_id,
         subcategory_json: JSON.stringify(form.subcategory_ids),
@@ -346,6 +345,9 @@ function VendorEditModal({ vendor, onClose, onSaved }) {
       if (photoFile) payload.profile_photo = photoFile;
 
       const res = await api.updateVendor(vendor.id, payload);
+      if (form.status !== (vendor.status === "active" ? "active" : "inactive")) {
+        await api.updateVendorStatus(vendor.id, form.status);
+      }
 
       const cat = categories.find((c) => String(c.id) === String(form.category_id));
       const city = cities.find((c) => String(c.id) === String(form.city_id));
@@ -362,7 +364,7 @@ function VendorEditModal({ vendor, onClose, onSaved }) {
           working_from: payload.working_from,
           working_to: payload.working_to,
         };
-      onSaved(updated);
+      onSaved({ ...updated, id: vendor.id, status: form.status });
     } catch (e2) {
       setError(e2.message || "Couldn't save changes.");
     } finally {
@@ -533,8 +535,8 @@ function VendorEditModal({ vendor, onClose, onSaved }) {
             <label>
               Status
               <select value={form.status} onChange={(e) => update("status", e.target.value)}>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
               </select>
             </label>
           </div>
@@ -673,6 +675,22 @@ export default function Vendors({ onMenu }) {
     }
   }
 
+  const [statusBusyId, setStatusBusyId] = useState(null);
+
+  async function toggleStatus(v) {
+    const status = v.status === "active" ? "inactive" : "active";
+    setStatusBusyId(v.id);
+    setError("");
+    try {
+      await api.updateVendorStatus(v.id, status);
+      setRows((prev) => prev.map((r) => (r.id === v.id ? { ...r, status } : r)));
+    } catch (e) {
+      setError(e.message || "Couldn't update the status.");
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   function handleVendorSaved(updated) {
     setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
     setViewTarget((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
@@ -715,6 +733,7 @@ export default function Vendors({ onMenu }) {
                     <th>Availability</th>
                     <th>Registered By</th>
                     <th>Map</th>
+                    <th>Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -748,6 +767,13 @@ export default function Vendors({ onMenu }) {
                         ) : (
                           "\u2014"
                         )}
+                      </td>
+                      <td>
+                        <StatusToggle
+                          active={v.status === "active"}
+                          busy={statusBusyId === v.id}
+                          onChange={() => toggleStatus(v)}
+                        />
                       </td>
                       <td>
                         <div className="lk-row-actions" style={{ justifyContent: "flex-end" }}>

@@ -6,7 +6,7 @@ async function request(path, options = {}) {
     ...options,
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok || (data && data.status === false)) {
+  if (!res.ok || (data && (data.status === false || data.success === false))) {
     throw new Error((data && data.message) || `Request failed (${res.status})`);
   }
   return data;
@@ -42,7 +42,7 @@ export const api = {
   allCategories: () => request("/categories"),
   cities: () => request("/cities"),
 
-  jobs: ({ page } = {}) => request(`/jobs${page ? `?page=${page}` : ""}`),
+  jobs: ({ page } = {}) => request(`/all-jobs${page ? `?page=${page}` : ""}`),
 
   updateJob: (id, payload) =>
     request(`/jobs/update/${id}`, { method: "POST", body: toForm(payload) }),
@@ -71,6 +71,18 @@ export const api = {
 
   updateNearStall: (id, payload) =>
     request(`/near-stalls/update?id=${id}`, { method: "POST", body: toForm(payload) }),
+
+  updateVendorStatus: (id, status) =>
+    request("/update-Vendor-Status", { method: "POST", body: toForm({ id, status }) }),
+
+  updateActivityStatus: (id, status) =>
+    request("/activity/update-status", { method: "POST", body: toForm({ id, status }) }),
+
+  updateNearStallStatus: (id, status) =>
+    request("/near-stall/update-status", { method: "POST", body: toForm({ id, status }) }),
+
+  updateJobStatus: (id, status) =>
+    request("/job/update-status", { method: "POST", body: toForm({ id, status }) }),
 
   categoriesByType: (type) =>
     request(`/get_Categories_bytype?type=${encodeURIComponent(type)}`),
