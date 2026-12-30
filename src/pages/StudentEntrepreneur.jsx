@@ -15,6 +15,8 @@ import {
   Circle,
   BadgeCheck,
   Hourglass,
+  Pencil,
+  Trash2,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -28,7 +30,7 @@ import "../Style/StudentEntrepreneur.css";
 
 /* ------------------------------------------------------------------ */
 /* API  (GET all-works, GET the assignment of every work,              */
-/*       POST change-work-status)                                      */
+/*       POST change-work-status, freelancer-work update/delete)                                      */
 /* ------------------------------------------------------------------ */
 
 const API_BASE = "https://booking.mpdatahub.com/api";
@@ -59,6 +61,22 @@ const postJson = async (path, body) => {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || (data && data.status === false)) {
+    const first = data?.errors ? Object.values(data.errors)?.[0]?.[0] : null;
+    throw new Error(first || data?.message || `Request failed (${res.status})`);
+  }
+  return data;
+};
+
+// multipart POST (no Content-Type header: the browser adds the boundary itself)
+const postForm = async (path, formData) => {
+  const token = localStorage.getItem("lk_token");
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: formData,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || (data && data.status === false)) {
@@ -471,6 +489,202 @@ function WorkDetailModal({ work, loading, onClose }) {
   );
 }
 
+// values of the edit form, taken from the work
+const toForm = (w) => ({
+  work_title: w.work_title || "",
+  category_id: String(w.category_id ?? w.category?.id ?? ""),
+  company_name: w.company_name || "",
+  description: w.description || "",
+  amount: String(w.amount ?? ""),
+  deadline: String(w.deadline || "").slice(0, 10),
+  whatsapp_number: w.whatsapp_number || "",
+});
+
+// local date as YYYY-MM-DD
+const todayISO = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+const modalStyle = { width: "min(560px, calc(100vw - 24px))", maxWidth: "none", maxHeight: "92vh", overflowY: "auto", textAlign: "left", boxSizing: "border-box" };
+const fieldStyle = { display: "flex", flexDirection: "column", gap: 6, marginBottom: 12, fontSize: 13, fontWeight: 600 };
+const inputStyle = { width: "100%", boxSizing: "border-box" };
+
+// POST /freelancer-work/update
+function EditWorkModal({ work, onClose, onSaved }) {
+  const [form, setForm] = useState(() => toForm(work));
+  const [image, setImage] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [categories, setCategories] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    getJson("/freelancer-categories")
+      .then((body) => setCategories(listFrom(body)))
+      .catch(() => setError("Couldn't load the categories."));
+  }, []);
+
+  useEffect(() => {
+    if (!image) return setPreview("");
+    const url = URL.createObjectURL(image);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  // keep the work's own category selectable even if it is missing from the list
+  const options = categories.filter(
+    (c) => String(c.status || "active").toLowerCase() === "active" || String(c.id) === form.category_id
+  );
+  if (form.category_id && !options.some((c) => String(c.id) === form.category_id)) {
+    options.unshift({ id: form.category_id, name: categoryName(work) });
+  }
+
+  const change = (e) => setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+
+  const pickImage = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (file && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2048 * 1024)) {
+      setError("Image must be JPG, PNG or WEBP and not larger than 2 MB.");
+      e.target.value = "";
+      return;
+    }
+    setError("");
+    setImage(file);
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    // send only what was changed, so an old deadline doesn't block other edits
+    const original = toForm(work);
+    const body = new FormData();
+    body.append("id", work.id);
+    let changed = false;
+    Object.entries(form).forEach(([key, value]) => {
+      if (value === original[key]) return;
+      body.append(key, value.trim());
+      changed = true;
+    });
+    if (image) {
+      body.append("profile_image", image);
+      changed = true;
+    }
+    if (!changed) return onClose();
+
+    setSaving(true);
+    try {
+      await postForm("/freelancer-work/update", body);
+      onSaved();
+    } catch (err) {
+      setError(err.message || "Couldn't update the work.");
+      setSaving(false);
+    }
+  };
+
+  const field = (label, name, props = {}) => (
+    <label style={fieldStyle}>
+      {label}
+      <input className="lk-input" style={inputStyle} name={name} value={form[name]} onChange={change} {...props} />
+    </label>
+  );
+
+  const photo = preview || mediaUrl(work.profile_image);
+
+  return (
+    <div className="lk-modal-overlay" onClick={() => !saving && onClose()}>
+      <form className="lk-modal" style={modalStyle} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h3 style={{ marginBottom: 14 }}>Edit work</h3>
+        <ErrorBanner message={error} />
+
+        {field("Work title", "work_title", { required: true, maxLength: 255 })}
+
+        <label style={fieldStyle}>
+          Category
+          <select className="lk-input lk-select" style={inputStyle} name="category_id" value={form.category_id} onChange={change} required>
+            <option value="">Select category</option>
+            {options.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {field("Company name", "company_name", { maxLength: 255 })}
+
+        <label style={fieldStyle}>
+          Description
+          <textarea className="lk-input" style={{ ...inputStyle, height: "auto", resize: "vertical" }} name="description" rows={4} value={form.description} onChange={change} required />
+        </label>
+
+        {field("Amount (\u20b9)", "amount", { type: "number", min: 1, step: "any", required: true })}
+        {field("Deadline", "deadline", {
+          type: "date",
+          required: true,
+          min: form.deadline === toForm(work).deadline ? undefined : todayISO(),
+        })}
+        {field("WhatsApp number", "whatsapp_number", { type: "tel", required: true, maxLength: 20 })}
+
+        <label style={fieldStyle}>
+          Image (JPG, PNG or WEBP, max 2 MB)
+          {photo && <img src={photo} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 10 }} />}
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pickImage} />
+        </label>
+
+        <div className="lk-modal__actions">
+          <button type="button" className="lk-btn ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="lk-btn primary" disabled={saving}>
+            {saving ? "Saving\u2026" : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// POST /freelancer-work/delete  { id }
+function DeleteWorkModal({ work, onClose, onDeleted }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  const remove = async () => {
+    setDeleting(true);
+    setError("");
+    try {
+      await postJson("/freelancer-work/delete", { id: work.id });
+      onDeleted(work.id);
+    } catch (err) {
+      setError(err.message || "Couldn't delete the work.");
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="lk-modal-overlay" onClick={() => !deleting && onClose()}>
+      <div className="lk-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <h3>Delete this work?</h3>
+        <p>
+          "{work.work_title}" will be permanently deleted.
+          {work.assignment ? ` It is assigned to ${work.assignment.name}.` : ""}
+        </p>
+        <ErrorBanner message={error} />
+        <div className="lk-modal__actions">
+          <button type="button" className="lk-btn ghost" onClick={onClose} disabled={deleting}>
+            Cancel
+          </button>
+          <button type="button" className="lk-btn danger" onClick={remove} disabled={deleting}>
+            {deleting ? "Deleting\u2026" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
@@ -488,6 +702,8 @@ export default function StudentEntrepreneur({ onMenu }) {
   const [viewId, setViewId] = useState(null);
   const [pages, setPages] = useState({ open: 1, finished: 1 });
   const [busyId, setBusyId] = useState(null);
+  const [editWork, setEditWork] = useState(null);
+  const [deleteWork, setDeleteWork] = useState(null);
 
   const load = useCallback(async (isRefresh) => {
     isRefresh ? setRefreshing(true) : setLoading(true);
@@ -670,6 +886,23 @@ export default function StudentEntrepreneur({ onMenu }) {
                             <button className="lk-icon-btn link" title="View work & flow" onClick={() => setViewId(w.id)}>
                               <Eye size={15} />
                             </button>
+                            <button
+                              className="lk-icon-btn link"
+                              title="Edit work"
+                              onClick={() => setEditWork(w)}
+                              disabled={flowLoading}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="lk-icon-btn link"
+                              title="Delete work"
+                              style={{ color: "#dc2626" }}
+                              onClick={() => setDeleteWork(w)}
+                              disabled={flowLoading}
+                            >
+                              <Trash2 size={15} />
+                            </button>
                             {w.whatsapp_number && (
                               <a
                                 className="lk-icon-btn link"
@@ -814,6 +1047,28 @@ export default function StudentEntrepreneur({ onMenu }) {
       </div>
 
       <WorkDetailModal work={viewWork} loading={flowLoading && !viewWork?.assignment} onClose={() => setViewId(null)} />
+
+      {editWork && (
+        <EditWorkModal
+          work={editWork}
+          onClose={() => setEditWork(null)}
+          onSaved={() => {
+            setEditWork(null);
+            load(true);
+          }}
+        />
+      )}
+
+      {deleteWork && (
+        <DeleteWorkModal
+          work={deleteWork}
+          onClose={() => setDeleteWork(null)}
+          onDeleted={(id) => {
+            setWorks((prev) => prev.filter((w) => w.id !== id));
+            setDeleteWork(null);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -13,6 +13,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from "lucide-react";
 import Topbar from "../components/Topbar";
 import { Loader, EmptyState, ErrorBanner, SearchInput, EntityCell } from "../components/Common";
@@ -22,7 +23,8 @@ import "../Style/Vendors.css";
 import "../Style/FreelancerIssues.css";
 
 /* ------------------------------------------------------------------ */
-/* API   GET /ticket/list   (issues raised on freelancer works)        */
+/* API   GET /ticket/list    (issues raised on freelancer works)       */
+/*       POST /tickets/delete { ticket_id }                            */
 /* ------------------------------------------------------------------ */
 
 const API_BASE = "https://booking.mpdatahub.com/api";
@@ -32,6 +34,25 @@ const getJson = async (path) => {
   const token = localStorage.getItem("lk_token");
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || (data && data.status === false)) {
+    const first = data?.errors ? Object.values(data.errors)?.[0]?.[0] : null;
+    throw new Error(first || data?.message || `Request failed (${res.status})`);
+  }
+  return data;
+};
+
+const postJson = async (path, body) => {
+  const token = localStorage.getItem("lk_token");
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || (data && data.status === false)) {
@@ -234,6 +255,42 @@ function IssueModal({ ticket, onClose }) {
   );
 }
 
+// POST /tickets/delete  { ticket_id }
+function DeleteModal({ ticket, onClose, onDeleted }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  const remove = async () => {
+    setDeleting(true);
+    setError("");
+    try {
+      await postJson("/tickets/delete", { ticket_id: Number(ticket.id) });
+      onDeleted(ticket.id);
+    } catch (e) {
+      setError(e.message || "Couldn't delete the issue.");
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="lk-modal-overlay" onClick={() => !deleting && onClose()}>
+      <div className="lk-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <h3>Delete issue #{ticket.id}?</h3>
+        <p>The issue raised by {ticket.raisedBy.name || "this user"} will be permanently deleted.</p>
+        <ErrorBanner message={error} />
+        <div className="lk-modal__actions">
+          <button type="button" className="lk-btn ghost" onClick={onClose} disabled={deleting}>
+            Cancel
+          </button>
+          <button type="button" className="lk-btn danger" onClick={remove} disabled={deleting}>
+            {deleting ? "Deleting\u2026" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
@@ -248,6 +305,7 @@ export default function FreelancerIssues({ onMenu }) {
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [viewId, setViewId] = useState(null);
+  const [deleteTicket, setDeleteTicket] = useState(null);
 
   const load = useCallback(async (isRefresh) => {
     isRefresh ? setRefreshing(true) : setLoading(true);
@@ -434,6 +492,14 @@ export default function FreelancerIssues({ onMenu }) {
                             <button className="lk-icon-btn link" title="View issue" onClick={() => setViewId(t.id)}>
                               <Eye size={15} />
                             </button>
+                            <button
+                              className="lk-icon-btn link"
+                              title="Delete issue"
+                              style={{ color: "#dc2626" }}
+                              onClick={() => setDeleteTicket(t)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
                             {wa && (
                               <a className="lk-icon-btn link" title="WhatsApp the user" href={wa} target="_blank" rel="noreferrer">
                                 <MessageCircle size={15} />
@@ -477,6 +543,17 @@ export default function FreelancerIssues({ onMenu }) {
       </div>
 
       <IssueModal ticket={viewTicket} onClose={() => setViewId(null)} />
+
+      {deleteTicket && (
+        <DeleteModal
+          ticket={deleteTicket}
+          onClose={() => setDeleteTicket(null)}
+          onDeleted={(id) => {
+            setTickets((prev) => prev.filter((t) => t.id !== id));
+            setDeleteTicket(null);
+          }}
+        />
+      )}
     </>
   );
 }
